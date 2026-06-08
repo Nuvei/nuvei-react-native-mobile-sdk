@@ -27,13 +27,13 @@ Native modules need to be installed so they can link to the SDK.
 With yarn:
 
 ```sh
-yarn add react-native-device-info react-native-webview @react-native-async-storage/async-storage @react-native-community/checkbox
+yarn add uuid react-native-device-info react-native-webview @react-native-async-storage/async-storage@^2.2.0 @react-native-community/checkbox @react-native-picker/picker react-native-localize react-native-network-info react-native-quick-crypto react-native-get-random-values jose
 ```
 
 With npm:
 
 ```sh
-npm install react-native-device-info react-native-webview @react-native-async-storage/async-storage @react-native-community/checkbox
+npm install uuid react-native-device-info react-native-webview @react-native-async-storage/async-storage@^2.2.0 @react-native-community/checkbox @react-native-picker/picker react-native-localize react-native-network-info react-native-quick-crypto react-native-get-random-values jose
 ```
 
 For iOS you need to install pods:
@@ -58,6 +58,35 @@ export default function App() {
 }
 ```
 
+**NuveiProvider props**
+
+- **children:** ReactNode — Required. The app subtree that needs access to the Nuvei SDK context. Example: `<NuveiProvider>{children}</NuveiProvider>`.
+- **environment:** `EnvironmentEnum` — Sets the Nuvei environment; Import it with `import { EnvironmentEnum } from 'react-native-nuvei'` and use like: `<NuveiProvider environment={EnvironmentEnum.STAGING}>`.
+- **blockCards:** `BlockCardsType[]` — Optional. An array of block rules (each rule is an array of strings, e.g. `['visa', 'isPrepaid']`). If a user's card matches any rule, the payment fields will display a validation error. See the "Blocked Cards" section below for an example.
+
+### Blocked Cards
+
+You can configure the SDK to block specific credit cards by passing the `blockCards` prop to the `NuveiProvider`.
+The `blockCards` prop accepts an array of rules, where each rule is an array of strings representing card numbers or bin prefixes to block. If the user's card matches any of these rules, the payment fields will display a validation error.
+
+```tsx
+import { NuveiProvider } from 'react-native-nuvei';
+
+export default function App() {
+  const blockedRules = [
+    ['visa', 'isPrepaid'],
+    ['mastercard', 'debit']
+  ];
+
+  return (
+    <NuveiProvider blockCards={blockedRules}>
+      <YourApp />
+    </NuveiProvider>
+  );
+}
+```
+
+By default, the SDK generates an error description based on the blocked rule. You can override this error message by providing the `errorMessageCustomisation` property inside the `i18NLabels` object through your `uiSettings` (for `NuveiFields`) or `simplyConnectI18NSettings` (for `Simply Connect`).
 
 ### Open Order
 
@@ -91,77 +120,31 @@ import { NuveiFields } from 'react-native-nuvei';
 
 The component expects the following props:
 
-```sh
+```tsx
 
 type Props = {
-  paymentSettings: {  
-    googlePayGateway: string;
-    googlePayGatewayMerchantId: string;
-    googlePayMerchantId: string;
-    googlePayMerchantName: string;
-  };
-  order: OrderResponse;
-  uiSettings:  type UiSettings = {
-  customFonts: boolean;
-
-  backgroundColor: ColorType;
-  borderColor: ColorType;
-  borderWidth: number;
-  cornerRadius: number;
-  labelFontSize: number;
-  labelFontColor: ColorType;
-  fieldFontSize: number;
-  fieldFontColor: ColorType;
-  fieldBackgroundColor: ColorType;
-  fieldBorderColor: ColorType;
-  fieldBorderWidth: number;
-  fieldCornerRadius: number;
-  errorFontSize: number;
-  errorFontColor: ColorType;
-
-  i18NTextManagement: boolean;
-  i18NLabels: {
-    cardHolderNameTitle: string
-    cardHolderNamePlaceholder: string
-    cardNumberTitle: string
-    cardNumberPlaceholder: string
-    expirationDateTitle: string
-    expirationDatePlaceholder: string
-    cvvTitle: string
-    cvvPlaceholder: string
-
-    numberEmpty: string
-    creditCardInvalid: string
-    expiryEmpty: string
-    expiryInvalid: string
-    cvvEmpty: string
-    cvvInvalid: string
-    holderNameEmpty: string
-    holderNameInvalid: string
-  }
-};
-;
+  paymentSettings?: Partial<PaymentSettings>;
+  transactionDetails: TransactionDetails;
+  uiSettings: UiSettings;
   onSuccess: (response: any) => void;
   onFail: (response: any) => void;
-  navigateToWebView: (webViewParams: any) => void;
-  forceWebChallengeChecked: boolean;
-  onInputValidated?: onInputValidatedType;
-  onCardDetailsUpdated?: onCardDetailsUpdatedType;
+  onInputUpdated?: (
+    hasFocus: boolean,
+    expMonth: string,
+    expYear: string
+  ) => void;
+  onInputValidated?: (errors: string[]) => void;
+  onCardDetailsUpdated?: (
+    output: any,
+    error: {
+      result: string;
+      errorCode: number;
+      errorDescription: string;
+      rawResult: {};
+    } | null
+  ) => void;
+  forceWebChallenge: boolean;
 };
-
-type onInputValidatedType = (errors: string[]) => void;
-
-type onCardDetailsUpdatedType = (
-  output: any,
-  error: {
-    result: string;
-    errorCode: number;
-    errorDescription: string;
-    rawResult: {};
-  } | null
-) => void;
-
-type ColorType = 'black' | 'green' | 'yellow' | 'blue' | 'red' | 'transparent'
 
 ```
 
@@ -177,6 +160,45 @@ It receives two parameters: **output** and **error**.
 **ColorType** also accepts any valid hex color value (e.g. #FFFFFF, #000000).
 
 **i18NLabels** object customizes the labels, placeholders and error messages of the fields.
+
+### Custom hooks
+
+- `useNuveiFieldsPay` hook returns a handler function that triggers the full payment process for the fields. It runs validation and uses the `initPayment` API to complete the transaction, automatically invoking your provided `onSuccess` or `onFail` callbacks.
+
+```tsx
+import { useNuveiFieldsPay } from 'react-native-nuvei';
+
+const payHandler = useNuveiFieldsPay();
+
+return (
+  <View>
+    <NuveiFields {...yourProps} />
+    <Button title="Pay" onPress={payHandler} />
+  </View>
+);
+```
+
+- `useValidateFields` hook return a function that when called will validate the card filled in the fields. It returns `true` if the validation was successful and `false` if there was some error.
+
+- `useTokenize` hook return a function that when called will create token with which you can create payment. From the return value you can get the token or handle an error if there is so.
+
+```tsx
+import { useValidateFields, useTokenize } from 'react-native-nuvei';
+
+const tokenize = useTokenize();
+const validate = useValidateFields();
+
+const getToken = async () => {
+  try {
+    const response = await tokenize();
+    console.log('Tokenized payment method token:', response.ccTempToken);
+  } catch (error) {
+    // Handle the error if there is so.
+    console.error('Tokenize failed:', error);
+  }
+}
+
+```
 
 ## Simply Connect
 
@@ -198,27 +220,14 @@ import { SimplyConnectScreen } from 'react-native-nuvei';
 
 Import **useCheckout** hook. IT accepts the following parameters:
 
-- order: OpenOrder;
-- settings
-- navigate - function that navigates to the Simply connect screen
-- onSuccess - callback for success
-- onFail - callback for error
-- checkoutI18NFields - optional customization of the labels, placeholders and the error messages
+- settings: UseCheckoutSettingsType
+- countryCode: string
+- navigate: () => void - function that navigates to the Simply connect screen
+- onSuccess: () => void - callback for success
+- onFail: (error: { errorCode?: number; reason: string }) => void - callback for error
+- checkoutI18NFields?: i18NFieldsType - optional customization of the labels, placeholders and the error messages
 
 The hook returns a function that needs to be called when the user wants to proceed to checkout.
-
-```sh
-const useCheckout = (
-  settings: {
-  forceWebChallenge: boolean;
-  enableInstallments: boolean;
-  requirePersonalId: boolean;
-},
-  navigate: () => void,
-  onSuccess: () => void,
-  onFail: (error: { errorCode?: number; reason: string }) => void,
-  checkoutI18NFields?: i18NFieldsType
-)
 
 type i18NFieldsType = {
   cardHolderNameTitle: string;
@@ -251,19 +260,34 @@ type i18NFieldsType = {
   nationalityIdEmpty: string;
   nationalityIdInvalid: string;
 };
+
+```tsx
+const useCheckout = (
+  settings: {
+    forceWebChallenge: boolean;
+    enableInstallments?: boolean;
+    requirePersonalId?: boolean;
+  },
+  countryCode: string,
+  navigate: () => void,
+  onSuccess: () => void,
+  onFail: (error: { errorCode?: number; reason: string }) => void,
+  checkoutI18NFields?: i18NFieldsType
+)
 ```
 
-The function accepts the order as a parameter.
+The function accepts the `nvPayment` object as a parameter.
 ```sh
 const checkout = useCheckout(
     settings,
+    countryCode,
     navigate,
     onSuccess,
     onFail,
     checkoutI18NFields
 )
 
-checkout(  order: OrderResponse )`
+checkout( nvPayment: NVPaymentCheckout )
 ```
 
 Simple example using again `@react-navigation/stack`:
@@ -279,13 +303,14 @@ const checkout = useCheckout(
       enableInstallments: false,
       requirePersonalId: false,
     },
+    'US',
     () => navigation.navigate('SimplyConnectScreen'),
     () => {console.log('Successful payment!')},
     (error) => {console.log('Error while paying', error)},
     i18nFields, //your settings here
 );
 
-<Button onPress={() => checkout(order)}>Checkout</Button>
+<Button onPress={() => checkout(nvPayment)}>Checkout</Button>
 ```
 
 Alternatively you can use the `SimplyConnectScreen` component in a Modal.
@@ -304,7 +329,7 @@ const checkout = useCheckout(
     ...
 );
 
-<Button onPress={checkout}>Checkout</Button>  
+<Button onPress={() => checkout(nvPayment)}>Checkout</Button>  
 ```
 
 
@@ -316,7 +341,8 @@ To add google pay you need to import the component. It is a button that on click
 import { GooglePayButton } from 'react-native-nuvei';
 
 <GooglePayButton
-    order={order}
+    nvPayment={nvPayment}
+    countryCode={countryCode}
     onSuccess={() => console.log('Successful payment!')}
     onError={(error) =>{console.log('Error while paying.', error)}}
 />
@@ -324,7 +350,8 @@ import { GooglePayButton } from 'react-native-nuvei';
 
 It accepts the following props:
 
-- order: OpenOrder
+- nvPayment: NVPaymentGooglePay
+- countryCode: string
 - onSuccess: function that triggers when the payment is successful
 - onError: function that triggers when there is an error
 
@@ -333,10 +360,11 @@ It accepts the following props:
 To add google pay you need to import the component. It is a button that on click it triggers tyh payment.
 
 ```sh
-import { GooglePayButton } from 'react-native-nuvei';
+import { ApplePayButton } from 'react-native-nuvei';
 
 <ApplePayButton
-    order={order}
+    nvPayment={nvPayment}
+    countryCode={countryCode}
     onSuccess={onSuccess}
     onError={onError}
     applePayMerchantId={applePayMerchantId}
@@ -345,10 +373,11 @@ import { GooglePayButton } from 'react-native-nuvei';
 
 It accepts the following props:
 
-- order: OpenOrder
+- nvPayment: NVPaymentApplePay
+- countryCode: string
 - onSuccess: function that triggers when the payment is successful
 - onError: function that triggers when there is an error
-- applePayMerchantId
+- applePayMerchantId: string
 
 ## License
 
