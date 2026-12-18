@@ -27,13 +27,13 @@ Native modules need to be installed so they can link to the SDK.
 With yarn:
 
 ```sh
-yarn add uuid react-native-device-info react-native-webview @react-native-async-storage/async-storage@^2.2.0 @react-native-community/checkbox @react-native-picker/picker react-native-localize react-native-network-info react-native-get-random-values jose
+yarn add react-native-device-info react-native-webview @react-native-async-storage/async-storage@^2.2.0 @react-native-community/checkbox @react-native-picker/picker react-native-localize react-native-network-info react-native-get-random-values
 ```
 
 With npm:
 
 ```sh
-npm install uuid react-native-device-info react-native-webview @react-native-async-storage/async-storage@^2.2.0 @react-native-community/checkbox @react-native-picker/picker react-native-localize react-native-network-info react-native-get-random-values jose
+npm install react-native-device-info react-native-webview @react-native-async-storage/async-storage@^2.2.0 @react-native-community/checkbox @react-native-picker/picker react-native-localize react-native-network-info react-native-get-random-values
 ```
 
 For iOS you need to install pods:
@@ -125,7 +125,8 @@ type Props = {
   uiSettings: UiSettings;
   onSuccess: (response: any) => void;
   onFail: (response: any) => void;
-  forceWebChallenge: boolean;
+  /** @deprecated 3D Secure challenges always open in a web view. Will be removed in a future release. */
+  forceWebChallenge?: boolean;
   callbacks?: {
     onPaymentFormChange?: (payload: OnPaymentFormChangePayload) => void;
     onFormValidated?: (payload: OnFormValidatedPayload) => void;
@@ -420,37 +421,27 @@ const getToken = async () => {
 }
 ```
 
-- `payWithCcTempToken` is a utility function used to process a payment using a temporary token (`ccTempToken`) obtained via `useTokenize` instead of raw card details.
-
-  **Signature:**
-  ```typescript
-  payWithCcTempToken(
-    body: NVPaymentBodyWithCcTempToken, 
-    onError: (error: any) => void
-  ): Promise<any>
-  ```
-
-  **Parameters:**
-  - `body` (`NVPaymentBodyWithCcTempToken`): The transaction configuration. Must contain `ccTempToken` in `paymentOption.card` instead of raw card details.
-  - `onError` (`(error: any) => void`): Callback triggered if the initial payment setup, 3D secure check, or final payment processing fails.
+- **Paying with `ccTempToken` via `useCreatePayment`**: To process a payment using a temporary token (`ccTempToken`) obtained via `useTokenize` (instead of raw card details), use `useCreatePayment`:
 
   **Example:**
   ```tsx
-  import { useTokenize, payWithCcTempToken } from 'react-native-nuvei';
+  import { useTokenize, useCreatePayment } from 'react-native-nuvei';
 
   const tokenize = useTokenize();
+  const createPayment = useCreatePayment();
 
   const handleTokenizeAndPay = async () => {
     try {
       const tokenizeRes = await tokenize();
+      if (tokenizeRes.status !== 'SUCCESS') return;
+
       const ccTempToken = tokenizeRes.ccTempToken;
 
       const paymentBody = {
         sessionToken: 'YOUR_SESSION_TOKEN',
         merchantId: 'YOUR_MERCHANT_ID',
         merchantSiteId: 'YOUR_MERCHANT_SITE_ID',
-        amount: '10.00',
-        currency: 'USD',
+        clientRequestId: 'YOUR_CLIENT_REQUEST_ID',
         paymentOption: {
           card: {
             ccTempToken,
@@ -459,16 +450,15 @@ const getToken = async () => {
         },
       };
 
-      const paymentResult = await payWithCcTempToken(
+      createPayment(
         paymentBody,
+        (response) => {
+          console.log('Payment successful:', response);
+        },
         (error) => {
           console.error('Payment failed:', error);
         }
       );
-
-      if (paymentResult) {
-        console.log('Payment successful:', paymentResult);
-      }
     } catch (error) {
       console.error('Tokenization failed:', error);
     }
@@ -504,13 +494,13 @@ Import **useCheckout** hook. It accepts the following parameters:
 - callbacks: { onPaymentFormChange?: (payload: OnPaymentFormChangePayload) => void; onFormValidated?: (payload: OnFormValidatedPayload) => void; } | null - optional callbacks for form changes and validation status (behaves identically to the Nuvei Fields callbacks described above)
 - checkoutI18NFields?: i18NFieldsType - optional customization of the labels, placeholders and the error messages
 
-**settings** – an object of type `UseCheckoutSettingsType`. Only `forceWebChallenge` is required. Example:
+**settings** – an object of type `UseCheckoutSettingsType`. All fields are optional. Example:
 
 ```tsx
 import { type UseCheckoutSettingsType } from 'react-native-nuvei';
 
 const settings: UseCheckoutSettingsType = {
-  forceWebChallenge: false,
+  enableInstallments: false,
 };
 ```
 
@@ -518,7 +508,8 @@ const settings: UseCheckoutSettingsType = {
 
 ```ts
 type UseCheckoutSettingsType = {
-  forceWebChallenge: boolean;
+  /** @deprecated 3D Secure challenges always open in a web view. Will be removed in a future release. */
+  forceWebChallenge?: boolean;
   enableInstallments?: boolean;
   requirePersonalId?: boolean;
 };
@@ -561,7 +552,7 @@ type i18NFieldsType = {
 ```tsx
 const useCheckout = (
   settings: {
-    forceWebChallenge: boolean;
+    forceWebChallenge?: boolean; // deprecated
     enableInstallments?: boolean;
     requirePersonalId?: boolean;
   },
@@ -717,7 +708,6 @@ const navigation = useNavigation();
 
 const checkout = useCheckout(
     {
-      forceWebChallenge: false,
       enableInstallments: false,
       requirePersonalId: false,
     },
@@ -1202,16 +1192,16 @@ The hook returns a function with the following signature:
 ```ts
 (
   nvPayment: NVPaymentBody,
-  forceWebChallenge: boolean,
   onSuccess: (res: any) => void,
   onError: (error: any) => void
 ) => Promise<any>
 ```
 
+The older form `(nvPayment, forceWebChallenge, onSuccess, onError)` still works but is deprecated: the `forceWebChallenge` value is ignored and will be removed in a future release.
+
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `nvPayment` | `NVPaymentBody` | The transaction configuration and payment method options. |
-| `forceWebChallenge` | `boolean` | Determines if the 3D Secure web challenge should be forced. |
 | `onSuccess` | `(res: any) => void` | Callback function executed on successful payment/authentication. |
 | `onError` | `(error: any) => void` | Callback function executed on payment/authentication failure or error. |
 
@@ -1246,16 +1236,16 @@ The hook returns a function with the following signature:
 ```ts
 (
   nvPayment: NVPaymentBody,
-  forceWebChallenge: boolean,
   onSuccess: (res: any) => void,
   onError: (error: any) => void
 ) => Promise<any>
 ```
 
+The older form `(nvPayment, forceWebChallenge, onSuccess, onError)` still works but is deprecated: the `forceWebChallenge` value is ignored and will be removed in a future release.
+
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `nvPayment` | `NVPaymentBody` | The transaction configuration and payment method options. |
-| `forceWebChallenge` | `boolean` | Determines whether the 3D Secure web challenge should be forced. Defaults to `false`. |
 | `onSuccess` | `(res: any) => void` | Callback function executed when the payment is approved. |
 | `onError` | `(error: any) => void` | Callback function executed when the payment is declined or an error occurs. |
 
